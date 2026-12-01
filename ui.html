@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>溶接欠陥検出</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    background: #0e0e0e; color: #f2f2f2;
+    font-family: "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    display: flex; flex-direction: column; overflow: hidden;
+    touch-action: manipulation; user-select: none;
+  }
+  header {
+    height: 46px; flex: 0 0 46px; display: flex; align-items: center; gap: 12px;
+    padding: 0 14px; background: #171717; border-bottom: 2px solid #2c2c2c;
+  }
+  header .title { font-size: 19px; font-weight: 700; letter-spacing: .04em; }
+  header .spacer { flex: 1; }
+  header .meta { font-size: 14px; color: #9a9a9a; font-variant-numeric: tabular-nums; }
+  header .dot { width: 11px; height: 11px; border-radius: 50%; background: #666; }
+  header .dot.on { background: #37c26a; }
+  main { flex: 1; display: flex; min-height: 0; }
+  .view { flex: 1; position: relative; background: #000; min-width: 0; }
+  .view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .view .novideo {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #777; font-size: 18px; text-align: center; padding: 20px;
+  }
+  .side {
+    flex: 0 0 248px; display: flex; flex-direction: column; gap: 10px;
+    padding: 10px; background: #141414; border-left: 2px solid #2c2c2c;
+  }
+  .verdict {
+    flex: 0 0 118px; border-radius: 10px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; background: #262626; border: 2px solid #3a3a3a;
+  }
+  .verdict .v-main { font-size: 52px; font-weight: 800; line-height: 1.05; }
+  .verdict .v-sub { font-size: 14px; color: #ddd; margin-top: 2px; }
+  .verdict.ok { background: #14508c; border-color: #2f7fd0; }
+  .verdict.ng { background: #8c1d12; border-color: #e74c3c; }
+  .counts { display: flex; gap: 10px; }
+  .count {
+    flex: 1; background: #1d1d1d; border: 1px solid #2c2c2c; border-radius: 8px;
+    text-align: center; padding: 7px 0 5px;
+  }
+  .count .n { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .count .l { font-size: 12px; color: #9a9a9a; }
+  button {
+    border: none; border-radius: 10px; color: #fff; font-weight: 700;
+    font-family: inherit; cursor: pointer;
+  }
+  button:active { filter: brightness(1.25); }
+  #btnCapture { flex: 0 0 84px; font-size: 27px; background: #2f7fd0; }
+  #btnCapture:disabled { background: #444; color: #999; }
+  .row { display: flex; gap: 10px; }
+  .row button { flex: 1; height: 54px; font-size: 17px; background: #2a2a2a; border: 1px solid #3d3d3d; }
+  /* 履歴オーバーレイ */
+  #history {
+    position: fixed; inset: 0; background: #101010; display: none; flex-direction: column; z-index: 10;
+  }
+  #history.open { display: flex; }
+  #history .h-head {
+    flex: 0 0 56px; display: flex; align-items: center; padding: 0 12px; gap: 12px;
+    background: #171717; border-bottom: 2px solid #2c2c2c;
+  }
+  #history .h-head .t { font-size: 19px; font-weight: 700; flex: 1; }
+  #btnCloseHist { width: 110px; height: 42px; font-size: 16px; background: #2a2a2a; border: 1px solid #3d3d3d; }
+  #histList { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .h-item {
+    display: flex; align-items: center; gap: 12px; background: #1b1b1b;
+    border: 1px solid #2c2c2c; border-radius: 8px; padding: 8px 10px; min-height: 66px;
+  }
+  .h-item img { width: 84px; height: 50px; object-fit: cover; border-radius: 4px; background: #000; }
+  .h-item .h-v { font-size: 22px; font-weight: 800; min-width: 44px; }
+  .h-item .h-v.ok { color: #5ea8ec; } .h-item .h-v.ng { color: #ff6b5e; } .h-item .h-v.none { color: #999; }
+  .h-item .h-m { font-size: 13px; color: #9a9a9a; line-height: 1.5; }
+  /* 結果フラッシュ */
+  #flash {
+    position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    z-index: 20; font-size: 92px; font-weight: 800; color: #fff; pointer-events: none;
+  }
+  #flash.ok { background: rgba(20, 80, 140, .88); }
+  #flash.ng { background: rgba(160, 30, 18, .88); }
+  #flash.none { background: rgba(60, 60, 60, .88); }
+  @media (orientation: portrait) {
+    main { flex-direction: column; }
+    .side { flex: 0 0 auto; border-left: none; border-top: 2px solid #2c2c2c; }
+    .verdict { flex-basis: 92px; }
+    .verdict .v-main { font-size: 42px; }
+    #btnCapture { flex-basis: 72px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="dot" id="dot"></div>
+  <div class="title">溶接欠陥検出</div>
+  <div class="spacer"></div>
+  <div class="meta" id="metaMs">-- ms</div>
+  <div class="meta" id="metaClock"></div>
+</header>
+<main>
+  <div class="view">
+    <img id="stream" src="/stream" alt="">
+    <div class="novideo" id="novideo" style="display:none">カメラ未接続<br>「写真から判定」も使えます</div>
+  </div>
+  <div class="side">
+    <div class="verdict" id="verdictBox">
+      <div class="v-main" id="vMain">待機中</div>
+      <div class="v-sub" id="vSub">カメラ映像の判定がここに出ます</div>
+    </div>
+    <div class="counts">
+      <div class="count"><div class="n" id="cntOk" style="color:#5ea8ec">0</div><div class="l">OK</div></div>
+      <div class="count"><div class="n" id="cntNg" style="color:#ff6b5e">0</div><div class="l">NG</div></div>
+      <div class="count"><div class="n" id="cntAll">0</div><div class="l">判定数</div></div>
+    </div>
+    <button id="btnCapture">判定する</button>
+    <div class="row">
+      <button id="btnPhoto">写真から判定</button>
+      <button id="btnHistory">履歴</button>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" style="display:none">
+  </div>
+</main>
+
+<div id="history">
+  <div class="h-head">
+    <div class="t">判定履歴</div>
+    <button id="btnCloseHist">閉じる</button>
+  </div>
+  <div id="histList"></div>
+</div>
+
+<div id="flash"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let lastVerdict = "";
+
+function setVerdict(v, sub) {
+  const box = $("verdictBox");
+  box.className = "verdict" + (v === "OK" ? " ok" : v === "NG" ? " ng" : "");
+  $("vMain").textContent = v === "OK" ? "OK" : v === "NG" ? "NG" : v === "検出なし" ? "検出なし" : "待機中";
+  if (sub !== undefined) $("vSub").textContent = sub;
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/api/status", { cache: "no-store" });
+    const s = await r.json();
+    $("dot").className = "dot" + (s.camera ? " on" : "");
+    $("novideo").style.display = s.camera ? "none" : "flex";
+    $("metaMs").textContent = s.ms ? s.ms.toFixed(1) + " ms" : "-- ms";
+    $("cntOk").textContent = s.counts.ok;
+    $("cntNg").textContent = s.counts.ng;
+    $("cntAll").textContent = s.counts.all;
+    if (s.verdict && s.verdict !== "-") {
+      setVerdict(s.verdict, s.detail || "");
+      lastVerdict = s.verdict;
+    }
+  } catch (e) { $("dot").className = "dot"; }
+}
+setInterval(poll, 600); poll();
+
+setInterval(() => {
+  const d = new Date();
+  $("metaClock").textContent =
+    String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}, 1000);
+
+function flash(v) {
+  const f = $("flash");
+  f.textContent = v === "OK" ? "OK" : v === "NG" ? "NG" : "検出なし";
+  f.className = v === "OK" ? "ok" : v === "NG" ? "ng" : "none";
+  f.style.display = "flex";
+  setTimeout(() => { f.style.display = "none"; }, 1100);
+}
+
+$("btnCapture").onclick = async () => {
+  const b = $("btnCapture");
+  b.disabled = true; b.textContent = "判定中…";
+  try {
+    const r = await fetch("/api/capture", { method: "POST" });
+    const s = await r.json();
+    if (s.verdict) { setVerdict(s.verdict, s.detail || ""); flash(s.verdict); }
+    else setVerdict("", s.error || "カメラ未接続です");
+    poll();
+  } catch (e) { setVerdict("", "通信エラー"); }
+  b.disabled = false; b.textContent = "判定する";
+};
+
+$("btnPhoto").onclick = () => $("fileInput").click();
+$("fileInput").onchange = async ev => {
+  const file = ev.target.files[0];
+  if (!file) return;
+  setVerdict("", "写真を判定中…");
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const r = await fetch("/api/upload", { method: "POST", body: fd });
+    const s = await r.json();
+    if (s.verdict) {
+      setVerdict(s.verdict, s.detail || "");
+      flash(s.verdict);
+      $("stream").src = "/results/" + s.saved + "?t=" + Date.now();
+    } else setVerdict("", s.error || "判定できませんでした");
+    poll();
+  } catch (e) { setVerdict("", "通信エラー"); }
+  ev.target.value = "";
+};
+
+$("btnHistory").onclick = async () => {
+  $("history").classList.add("open");
+  const list = $("histList");
+  list.innerHTML = "<div style='color:#888;padding:8px'>読み込み中…</div>";
+  try {
+    const r = await fetch("/api/history", { cache: "no-store" });
+    const items = await r.json();
+    if (!items.length) { list.innerHTML = "<div style='color:#888;padding:8px'>まだ履歴がありません</div>"; return; }
+    list.innerHTML = "";
+    for (const it of items) {
+      const div = document.createElement("div");
+      div.className = "h-item";
+      const vc = it.verdict === "OK" ? "ok" : it.verdict === "NG" ? "ng" : "none";
+      div.innerHTML =
+        (it.image ? "<img src='/results/" + it.image + "'>" : "<img>") +
+        "<div class='h-v " + vc + "'>" + it.verdict + "</div>" +
+        "<div class='h-m'>" + it.time + "<br>OK " + it.n_ok + "件 / NG " + it.n_ng + "件" +
+        (it.max_score ? " / 最大 " + Math.round(it.max_score * 100) + "%" : "") + "</div>";
+      list.appendChild(div);
+    }
+  } catch (e) { list.innerHTML = "<div style='color:#888;padding:8px'>読み込めませんでした</div>"; }
+};
+$("btnCloseHist").onclick = () => $("history").classList.remove("open");
+</script>
+</body>
+</html>
