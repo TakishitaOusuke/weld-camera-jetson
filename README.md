@@ -94,3 +94,5 @@ python3 weld_detect.py device --source <画像>  # カメラなしでUIの動作
 
 個人の趣味プロジェクトです。コードは学習・参考用途でご覧ください。
 学習済みモデルと、その学習に使った画像は含まれていません。
+
+利用している第三者ソフトウェア（OpenCV、NumPy、TensorRT など）のライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にまとめています。
