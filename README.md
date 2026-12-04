@@ -1,7 +1,7 @@
 # 溶接欠陥検出デバイス（Jetson Orin Nano Super）
 
 仮付け溶接の良否を AI でその場で判定する、単体で動く小型デバイスです。
-Jetson Orin Nano Super 上で YOLOv5 系の自前学習モデルを TensorRT で高速推論し、
+Jetson Orin Nano Super 上で YOLO11 系の自前学習モデルを TensorRT で高速推論し、
 カメラ映像に対してリアルタイムに **OK / NG** を表示します。
 5インチタッチモニタと深度カメラを組み合わせ、電源を入れるだけで使える
 「道具」として仕上げました。
@@ -29,11 +29,11 @@ Jetson Orin Nano Super 上で YOLOv5 系の自前学習モデルを TensorRT で
 | モニタ | Waveshare 5inch HDMI LCD (H)（800×480、静電容量タッチ） |
 | カメラ | Orbbec Gemini 215（USB 接続、カラー 1280×720 を使用） |
 | 電源 | モバイルバッテリー（UGREEN PB552）＋ USB PD トリガー（20V）でポータブル運用可 |
-| モデル | YOLOv5 系・自前学習（クラス **OK / NG**、入力 640×640） ※学習済みモデルファイルはこのリポジトリには含まれていません |
+| モデル | YOLO11m・自前学習（クラス **OK / NG**、入力 640×640） ※学習済みモデルファイルはこのリポジトリには含まれていません |
 
 ## 仕組み
 
-- ONNX モデルを TensorRT FP16 エンジンに変換して推論（`best.onnx` → `best_fp16.engine`、約16MB）
+- ONNX モデルを TensorRT FP16 エンジンに変換して推論（`best_yolo11.onnx` → `best_yolo11_fp16.engine`、約43MB）
 - 前処理は学習時と同一条件: 640×640 へリサイズ（レターボックスなし）、score = objectness × class prob、閾値 0.25、NMS IoU 0.45
 - カメラは「カラー映像が取れるノード」を自動検出します。Gemini のような複合デバイスでも、
   抜き差ししても、再設定なしで追従します
@@ -58,7 +58,7 @@ python3 weld_detect.py device --source <画像>  # カメラなしでUIの動作
 
 ```
 ~/weld/
-  models/  best.onnx / best_fp16.engine
+  models/  best_yolo11.onnx / best_yolo11_fp16.engine
   app/     weld_detect.py / ui.html
   results/ 判定済み画像
   logs/    results.csv
@@ -67,8 +67,8 @@ python3 weld_detect.py device --source <画像>  # カメラなしでUIの動作
 ## セットアップの要点
 
 ```bash
-# TensorRT エンジンのビルド（Orin Nano 4GB で約12分）
-/usr/src/tensorrt/bin/trtexec --onnx=models/best.onnx --saveEngine=models/best_fp16.engine --fp16
+# TensorRT エンジンのビルド（Orin Nano 4GB で約14分）
+/usr/src/tensorrt/bin/trtexec --onnx=models/best_yolo11.onnx --saveEngine=models/best_yolo11_fp16.engine --fp16
 ```
 
 - CUDA 呼び出しは `cuda-python==12.6.2` を使用（13.x は CUDA 12.6 環境で import できません）

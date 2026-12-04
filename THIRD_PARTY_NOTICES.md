@@ -24,4 +24,4 @@
 
 ## 学習済みモデルについて
 
-推論に使う学習済みモデル（`best.onnx`）はこのリポジトリに含まれていません（`.gitignore` で除外）。このモデルは Ultralytics の YOLOv5 で学習したもので、利用・再配布には Ultralytics のライセンス（AGPL-3.0、https://ultralytics.com/license）の条件が適用されます。
+推論に使う学習済みモデル（`best_yolo11.onnx`）はこのリポジトリに含まれていません（`.gitignore` で除外）。このモデルは Ultralytics の YOLO11 で学習したもので、利用・再配布には Ultralytics のライセンス（AGPL-3.0、https://ultralytics.com/license）の条件が適用されます。

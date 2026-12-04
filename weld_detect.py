@@ -3,11 +3,14 @@
 """
 溶接欠陥検出デバイス — Jetson Orin Nano Super 推論アプリ
 
-モデル: best.onnx (YOLOv5系, クラス OK / NG) を TensorRT FP16 エンジン化したもの。
-前処理・後処理は既存のWebアプリ (obj_dete_app.html) の仕様に合わせている:
+モデル: best_yolo11.onnx (YOLO11m, Ultralytics) を TensorRT FP16 エンジン化したもの。
+(旧モデル best.onnx = YOLOv5系は models/ に温存してある)
+前処理・後処理:
   - 入力: 画像を 640x640 にリサイズ (レターボックスなし), RGB, /255, CHW
-  - 出力: output0 [1, 25200, 7] = x, y, w, h, objectness, P(OK), P(NG)
-  - score = objectness * class_prob, 閾値 0.25, NMS IoU 0.45
+  - 出力: output0 [1, 7, 8400] = x, y, w, h, P(ok), P(worning), P(ng) (objectness なし)
+  - score = class_prob そのもの, 閾値 0.25, NMS IoU 0.45
+  - クラス1 (worning) は実ラベル0件の未使用クラスのため選出対象から除外し、
+    内部的には ok -> OK (0), ng -> NG (1) の2クラスとして扱う
 
 使い方:
   python3 weld_detect.py image  <画像パス>          # 1枚判定 (結果画像+CSVログ保存)
@@ -35,7 +38,7 @@ import tensorrt as trt
 from cuda import cuda
 
 BASE = os.path.expanduser("~/weld")
-ENGINE_PATH = os.path.join(BASE, "models", "best_fp16.engine")
+ENGINE_PATH = os.path.join(BASE, "models", "best_yolo11_fp16.engine")
 RESULT_DIR = os.path.join(BASE, "results")
 LOG_PATH = os.path.join(BASE, "logs", "results.csv")
 UI_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui.html")
@@ -115,31 +118,30 @@ class TRTDetector:
 
 
 def postprocess(data, w0, h0):
-    """YOLOv5形式 [25200, 7] -> NMS済み検出リスト (元画像の画素座標)"""
-    conf = data[:, 4]
-    mask = conf >= 0.05  # 一次フィルタ (最終閾値は score で判定)
-    d = data[mask]
-    if d.shape[0] == 0:
+    """YOLO11形式 [7, 8400] -> NMS済み検出リスト (元画像の画素座標)
+    行: 0:x中心 1:y中心 2:幅 3:高さ 4:P(ok) 5:P(worning) 6:P(ng)
+    worning は未使用クラス (実ラベル0件) のため除外し、ok / ng のみで判定する。"""
+    p_ok = data[4]
+    p_ng = data[6]
+    is_ng = p_ng > p_ok
+    score = np.maximum(p_ok, p_ng)
+    idx = np.where(score >= CONF_TH)[0]
+    if idx.size == 0:
         return []
-    cls_prob = d[:, 5:7]
-    cls_id = np.argmax(cls_prob, axis=1)
-    score = d[:, 4] * cls_prob[np.arange(d.shape[0]), cls_id]
-    keep = score >= CONF_TH
-    d, cls_id, score = d[keep], cls_id[keep], score[keep]
-    if d.shape[0] == 0:
-        return []
-    x1 = d[:, 0] - d[:, 2] / 2
-    y1 = d[:, 1] - d[:, 3] / 2
-    x2 = d[:, 0] + d[:, 2] / 2
-    y2 = d[:, 1] + d[:, 3] / 2
-    boxes = np.stack([x1, y1, x2 - x1, y2 - y1], axis=1).astype(np.float32)
-    idxs = cv2.dnn.NMSBoxes(boxes.tolist(), score.tolist(), CONF_TH, IOU_TH)
+    bw = data[2, idx]
+    bh = data[3, idx]
+    x1 = data[0, idx] - bw / 2
+    y1 = data[1, idx] - bh / 2
+    boxes = np.stack([x1, y1, bw, bh], axis=1).astype(np.float32)
+    sc = score[idx]
+    cls_id = is_ng[idx].astype(int)  # 内部表現: 0=OK, 1=NG
+    idxs = cv2.dnn.NMSBoxes(boxes.tolist(), sc.tolist(), CONF_TH, IOU_TH)
     dets = []
     sx, sy = w0 / INPUT_W, h0 / INPUT_H
     for i in np.array(idxs).flatten():
-        bx, by, bw, bh = boxes[i]
-        dets.append((int(cls_id[i]), float(score[i]),
-                     bx * sx, by * sy, (bx + bw) * sx, (by + bh) * sy))
+        bx, by, bw2, bh2 = boxes[i]
+        dets.append((int(cls_id[i]), float(sc[i]),
+                     bx * sx, by * sy, (bx + bw2) * sx, (by + bh2) * sy))
     return dets
 
 
