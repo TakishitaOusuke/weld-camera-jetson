@@ -277,6 +277,7 @@ def open_camera(preferred=-1):
             continue
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)  # 表示遅延対策: 古いフレームを溜めない
         for _ in range(20):
             ok, fr = cap.read()
             if ok and fr is not None and len(fr.shape) == 3:
@@ -325,22 +326,40 @@ def source_loop(source):
             continue
         with state["lock"]:
             state["camera"] = True
-        fails = 0
+        # 取り込み専用スレッドが常に最新フレームだけを保持する。
+        # 推論 (~30ms) より取り込み (30fps) が速いため、推論ループから直接
+        # read() するとドライバのバッファに古いフレームが溜まり表示が遅れる。
+        grab = {"frame": None, "seq": 0, "fails": 0, "stop": False}
+
+        def grabber():
+            while not grab["stop"]:
+                ok, fr = cap.read()
+                if not ok or fr is None:
+                    grab["fails"] += 1
+                    time.sleep(0.05)
+                    continue
+                grab["fails"] = 0
+                grab["frame"] = fr
+                grab["seq"] += 1
+
+        gt = threading.Thread(target=grabber, daemon=True)
+        gt.start()
+        last_seq = 0
         try:
             while True:
-                ok, frame = cap.read()
-                if not ok or frame is None:
-                    fails += 1
-                    if fails > 50:
-                        print(f"カメラ video{idx}: フレーム取得失敗が続くため再接続する")
-                        break
-                    time.sleep(0.1)
+                if grab["fails"] > 50:
+                    print(f"カメラ video{idx}: フレーム取得失敗が続くため再接続する")
+                    break
+                if grab["seq"] == last_seq:
+                    time.sleep(0.005)
                     continue
-                fails = 0
-                _push_frame(frame)
+                last_seq = grab["seq"]
+                _push_frame(grab["frame"])
         except Exception as e:
             print(f"映像ループ例外: {e}")
         finally:
+            grab["stop"] = True
+            gt.join(timeout=2)
             cap.release()
             with state["lock"]:
                 state["camera"] = False
@@ -381,7 +400,7 @@ def serve_ui(port=8080):
                             jpg = state["jpg"]
                         if jpg:
                             self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpg + b"\r\n")
-                        time.sleep(0.05)
+                        time.sleep(0.033)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
             elif self.path == "/api/status":
