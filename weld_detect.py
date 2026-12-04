@@ -403,6 +403,21 @@ def serve_ui(port=8080):
                         time.sleep(0.033)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
+            elif self.path.startswith("/frame"):
+                # 最新の注釈付きフレームを1枚返す。UI はこれをポーリング表示する
+                # (MJPEG の常時接続は切断後にブラウザが復帰しないため)。
+                with state["lock"]:
+                    jpg = state["jpg"]
+                if jpg:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(jpg)))
+                    self.end_headers()
+                    self.wfile.write(jpg)
+                else:
+                    self.send_response(503)
+                    self.end_headers()
             elif self.path == "/api/status":
                 with state["lock"]:
                     s = {"verdict": state["verdict"], "detail": state["detail"],

@@ -104,7 +104,7 @@
 </header>
 <main>
   <div class="view">
-    <img id="stream" src="/stream" alt="">
+    <img id="stream" alt="">
     <div class="novideo" id="novideo" style="display:none">カメラ未接続<br>「写真から判定」も使えます</div>
   </div>
   <div class="side">
@@ -205,6 +205,7 @@ $("fileInput").onchange = async ev => {
     if (s.verdict) {
       setVerdict(s.verdict, s.detail || "");
       flash(s.verdict);
+      streamLive = false;
       $("stream").src = "/results/" + s.saved + "?t=" + Date.now();
     } else setVerdict("", s.error || "判定できませんでした");
     poll();
@@ -235,6 +236,24 @@ $("btnHistory").onclick = async () => {
   } catch (e) { list.innerHTML = "<div style='color:#888;padding:8px'>読み込めませんでした</div>"; }
 };
 $("btnCloseHist").onclick = () => $("history").classList.remove("open");
+
+// 映像表示: MJPEG の常時接続 (/stream) は、サーバー再起動などで切れると
+// Firefox が自動で再接続せず最後のフレームを表示し続ける (フリーズする)。
+// そのため最新フレーム画像 (/frame) を1枚ずつ取りにいく方式にする。
+// 1回ごとに独立した要求なので、失敗しても次の回で自然に復帰する。
+let streamLive = true;
+$("stream").onclick = () => { streamLive = true; };  // 静止画表示中はタップでライブへ戻る
+(() => {
+  const img = $("stream");
+  const pre = new Image();
+  const tick = () => {
+    if (!streamLive) { setTimeout(tick, 300); return; }
+    pre.onload = () => { img.src = pre.src; setTimeout(tick, 40); };
+    pre.onerror = () => { setTimeout(tick, 300); };
+    pre.src = "/frame?t=" + Date.now();
+  };
+  tick();
+})();
 </script>
 </body>
 </html>
